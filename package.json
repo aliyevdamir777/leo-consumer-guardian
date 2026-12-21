@@ -1,0 +1,18 @@
+{
+  "name": "leo-consumer-guardian",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:worker": "esbuild src/worker/entry.js --bundle --format=iife --minify --outfile=public/workers/guardian.worker.js",
+    "build": "npm run build:worker",
+    "dev": "npx http-server public -p 3000 -c-1"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2",
+    "wrangler": "^3.100.0"
+  }
+}

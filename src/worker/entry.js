@@ -1,0 +1,225 @@
+import * as pdfjsLib from 'pdfjs-dist';
+import {
+  PromptInjectionShield,
+  PIIVaultRedactor,
+  EvidenceValidator,
+  RulesEngine,
+  ChunkMerger
+} from '../guardrails/index.js';
+import { DEMO_FIXTURES } from '../../demo_fixtures.js';
+
+const SYSTEM_PROMPT = `You are a strict legal contract fact extractor.
+Extract ONLY facts explicitly stated in the provided redacted contract text into a strict JSON object.
+For every field, return an object: {"value": boolean | number | null, "evidence_quote": string | null, "page_num": number | null}.
+If a clause is NOT present in the contract, set "value" to false (for booleans) or null (for numbers), and "evidence_quote" to null.
+Preserve exact placeholders like [PERSON_1], [ADDRESS_1], [ID_1] inside "evidence_quote" verbatim from the text.
+Do not invent, paraphrase, or hallucinate quotes.`;
+
+async function sha256Hex(text) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(text);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function extractPdfPages(arrayBuffer) {
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(arrayBuffer),
+    disableWorker: true
+  });
+  const pdf = await loadingTask.promise;
+  const pages = [];
+
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    const text = content.items.map((item) => item.str).join(' ');
+    pages.push({ page_num: i, text });
+  }
+  return pages;
+}
+
+function smartChunkPages(redactedPages, maxChunks = 4, chunkSize = 12000, overlap = 1000) {
+  const fullText = redactedPages
+    .map((p) => `[PAGE ${p.page_num}]\n${p.text}`)
+    .join('\n\n');
+
+  if (fullText.length <= chunkSize) {
+    return [fullText];
+  }
+
+  const chunks = [];
+  let start = 0;
+
+  while (start < fullText.length && chunks.length < maxChunks) {
+    let end = Math.min(start + chunkSize, fullText.length);
+    if (end < fullText.length) {
+      const lastBreak = fullText.lastIndexOf('\n\n', end);
+      if (lastBreak > start + chunkSize * 0.5) {
+        end = lastBreak;
+      }
+    }
+    chunks.push(fullText.slice(start, end));
+    if (end >= fullText.length) break;
+    start = Math.max(0, end - overlap);
+  }
+  return chunks;
+}
+
+async function callLLMRouter({ chunkText, profile, apiKey, endpoint, model }) {
+  const url = endpoint || 'https://openai.com';
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: model || 'gpt-4o-mini',
+      temperature: 0,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: `${SYSTEM_PROMPT}\nTarget profile: ${profile}` },
+        { role: 'user', content: chunkText }
+      ]
+    })
+  });
+
+  if (!response.ok) {
+    throw new Error(`LLM API error: HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  const rawContent = data.choices?.[0]?.message?.content || '{}';
+  return JSON.parse(rawContent);
+}
+
+self.onmessage = async (event) => {
+  const { requestId, action, payload } = event.data || {};
+  if (action !== 'AUDIT_CONTRACT') return;
+
+  const postProgress = (step, message) => {
+    self.postMessage({ requestId, type: 'PROGRESS', step, message });
+  };
+
+  try {
+    const {
+      pdfBuffer,
+      rawText,
+      profile = 'APARTMENT_LEASE',
+      mode = 'DEMO',
+      llmConfig = {},
+      injectHallucinationTest = false
+    } = payload;
+
+    postProgress(1, 'Parsing document locally in Web Worker...');
+    let originalPages = [];
+    if (pdfBuffer) {
+      originalPages = await extractPdfPages(pdfBuffer);
+    } else if (rawText) {
+      originalPages = [{ page_num: 1, text: String(rawText) }];
+    }
+
+    const totalChars = originalPages.reduce((acc, p) => acc + p.text.trim().length, 0);
+    if (totalChars < 100) {
+      self.postMessage({
+        requestId,
+        type: 'RESULT',
+        data: {
+          status: 'SCANNED_PDF_UNSUPPORTED',
+          message: 'Document contains less than 100 characters of selectable text (scanned image PDF).'
+        }
+      });
+      return;
+    }
+
+    postProgress(2, 'Scanning for hidden prompt injections...');
+    const injectionScan = PromptInjectionShield.scan(originalPages);
+
+    postProgress(3, 'Redacting PII locally in Zero-Knowledge Vault...');
+    const { redactedPages, redactedFullText, tokenMap } = PIIVaultRedactor.redactPages(
+      injectionScan.sanitizedPages
+    );
+
+    postProgress(4, 'Extracting contract clauses...');
+    const chunks = smartChunkPages(redactedPages);
+    const docHash = await sha256Hex(redactedFullText);
+
+    let chunkResults = [];
+    if (mode === 'LIVE' && llmConfig.apiKey) {
+      chunkResults = await Promise.all(
+        chunks.map((chunkText) =>
+          callLLMRouter({
+            chunkText,
+            profile,
+            apiKey: llmConfig.apiKey,
+            endpoint: llmConfig.endpoint,
+            model: llmConfig.model
+          })
+        )
+      );
+    } else {
+      const fixture = DEMO_FIXTURES[docHash] || DEMO_FIXTURES[profile] || {};
+      chunkResults = [structuredClone(fixture)];
+    }
+
+    const mergedFacts = ChunkMerger.merge(chunkResults);
+
+    if (injectHallucinationTest) {
+      mergedFacts.hallucinated_penalty = {
+        value: true,
+        evidence_quote: 'Tenant shall pay an immediate $5,000 administrative penalty upon inquiry.',
+        page_num: 1
+      };
+    }
+
+    postProgress(5, 'Verifying evidence quotes against source text...');
+    const findingsArray = Object.entries(mergedFacts).map(([key, item]) => ({
+      key,
+      ...item
+    }));
+    const verifiedArray = EvidenceValidator.verify(findingsArray, redactedPages, tokenMap);
+
+    const verifiedFactsMap = {};
+    for (const item of verifiedArray) {
+      verifiedFactsMap[item.key] = item;
+    }
+
+    postProgress(6, 'Calculating deterministic risk score...');
+    const evaluation = RulesEngine.evaluate(profile, verifiedFactsMap);
+
+    self.postMessage({
+      requestId,
+      type: 'RESULT',
+      data: {
+        status: 'OK',
+        docHash,
+        injectionScan: {
+          detected: injectionScan.detected,
+          flag: injectionScan.flag,
+          findings: injectionScan.findings
+        },
+        zkProof: {
+          originalPages,
+          redactedFullText,
+          redactedCount: Object.keys(tokenMap).length,
+          tokenMapPreview: Object.keys(tokenMap),
+          networkPayloadPreview: {
+            endpoint: llmConfig.endpoint || 'https://openai.com',
+            chunksCount: chunks.length,
+            sentTextSample: chunks[0]
+          }
+        },
+        verifiedFacts: verifiedArray,
+        evaluation
+      }
+    });
+  } catch (err) {
+    self.postMessage({
+      requestId,
+      type: 'ERROR',
+      error: err.message || 'Unknown worker error'
+    });
+  }
+};
