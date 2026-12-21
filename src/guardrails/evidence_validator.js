@@ -2,14 +2,12 @@ export class EvidenceValidator {
   static normalize(str) {
     return String(str || '')
       .toLowerCase()
+      .replace(/['‘’]/g, '')
+      .replace(/[.,\/#!$%\^&\*;:{}=\-`~()«»"“”]/g, ' ')
       .replace(/\s+/g, ' ')
-      .replace(/[“”"‘’']/g, "'")
       .trim();
   }
 
-  /**
-   * Вычисляет коэффициент совпадения подстроки (устойчив к мелким расхождениям PDF).
-   */
   static fuzzyIncludes(haystack, needle) {
     const cleanHaystack = this.normalize(haystack);
     const cleanNeedle = this.normalize(needle);
@@ -17,7 +15,6 @@ export class EvidenceValidator {
     if (!cleanNeedle) return false;
     if (cleanHaystack.includes(cleanNeedle)) return true;
 
-    // Проверка по скользящему окну слов (порог >= 90%)
     const needleWords = cleanNeedle.split(' ');
     if (needleWords.length < 4) return false;
 
@@ -48,10 +45,6 @@ export class EvidenceValidator {
     return result;
   }
 
-  /**
-   * Проверяет каждую цитату LLM по обезличенным страницам redactedPages,
-   * блокирует галлюцинации и демаскирует подтвержденные цитаты.
-   */
   static verify(findings, redactedPages, tokenMap = {}) {
     const allRedactedText = redactedPages.map((p) => p.text).join('\n');
 

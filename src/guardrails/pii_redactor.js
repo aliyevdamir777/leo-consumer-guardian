@@ -1,8 +1,4 @@
 export class PIIVaultRedactor {
-  /**
-   * Контекстное маскирование персональных данных (PII) по всем страницам.
-   * Возвращает обезличенные страницы и словарь замен tokenMap (остается только в Worker).
-   */
   static redactPages(pages) {
     const tokenMap = {};
     const reverseMap = new Map();
@@ -28,33 +24,44 @@ export class PIIVaultRedactor {
     };
 
     const anchorPersonRegex =
-      /\b(Tenant|Landlord|Employee|Employer|Client|Customer|Subscriber|Name|Signed\s+by)\s*:\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/g;
+      /(?<![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])(Tenant|Landlord|Employee|Employer|Client|Customer|Subscriber|Name|Signed\s+by|Арендатор|Арендодатель|Работник|Работодатель|Заказчик|Исполнитель|Клиент|ФИО|Подпись)\s*:\s*([А-ЯЁӘІҢҒҮҰҚӨҺA-Z][а-яёәіңғүұқөһa-z]+(?:\s+[А-ЯЁӘІҢҒҮҰҚӨҺA-Z][а-яёәіңғүұқөһa-z]+){1,2})/g;
 
     const anchorAddressRegex =
-      /\b(Address|Residing\s+at|Location|Premises)\s*:\s*([^\n.;]+(?:Street|St|Ave|Avenue|Blvd|Boulevard|Road|Rd|Ln|Lane|Way|Apt|Suite|ZIP|\d{5})[^\n.;]*)/gi;
+      /(?<![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])(Address|Residing\s+at|Location|Premises|Адрес|Проживающий\s+по\s+адресу|Местонахождение|Юридический\s+адрес)\s*:\s*([^\n.;]+(?:Street|St|Ave|Avenue|Blvd|Road|Rd|Ln|Apt|Suite|ZIP|ул\.|улица|пр\.|проспект|мкр\.|микрорайон|д\.|дом|кв\.|квартира|г\.|город|\d{5,6})[^\n.;]*)/gi;
 
     const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-    const phoneRegex = /\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/g;
+
+    const phoneRegex =
+      /(?<!\d)(?:\+7|8|\+?1)[-.\s]?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{2}[-.\s]?\d{2}(?!\d)/g;
+
     const ssnOrIinRegex = /\b(?:\d{3}-\d{2}-\d{4}|\d{12})\b/g;
-    const cardOrIbanRegex = /\b(?:[A-Z]{2}\d{2}[A-Z0-9]{11,26}|\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4})\b/g;
+
+    const cardOrIbanRegex =
+      /\b(?:KZ[A-Z0-9]{18}|[A-Z]{2}\d{2}[A-Z0-9]{11,26}|\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4})\b/g;
 
     const redactedPages = pages.map((page) => {
       let text = page.text || '';
 
-      // 1. Якорные имена (например, "Tenant: John Doe")
+      // 1. Якорные имена
       text = text.replace(anchorPersonRegex, (_, prefix, name) => {
         return `${prefix}: ${getToken('PERSON', name)}`;
       });
 
-      // 2. Повторные упоминания уже найденных имен в тексте
-      for (const [original, token] of reverseMap.entries()) {
-        if (token.startsWith('[PERSON_')) {
-          const escaped = original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          text = text.replace(new RegExp(`\\b${escaped}\\b`, 'g'), token);
-        }
+      // 2. Повторные упоминания имен (от длинных к коротким)
+      const sortedPersons = [...reverseMap.entries()]
+        .filter(([_, token]) => token.startsWith('[PERSON_'))
+        .sort((a, b) => b[0].length - a[0].length);
+
+      for (const [original, token] of sortedPersons) {
+        const escaped = original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const wordBoundaryRegex = new RegExp(
+          `(?<![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])${escaped}(?![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])`,
+          'g'
+        );
+        text = text.replace(wordBoundaryRegex, token);
       }
 
-      // 3. Якорные адреса (например, "Address: 123 Main Street...")
+      // 3. Якорные адреса
       text = text.replace(anchorAddressRegex, (_, prefix, addr) => {
         return `${prefix}: ${getToken('ADDRESS', addr)}`;
       });
