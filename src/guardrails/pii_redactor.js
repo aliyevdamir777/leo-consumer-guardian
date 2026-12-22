@@ -1,4 +1,23 @@
 export class PIIVaultRedactor {
+  static isValidLuhn(rawNumber) {
+    const digits = rawNumber.replace(/\D/g, '');
+    if (digits.length < 13 || digits.length > 19) return false;
+    if (/^(\d)\1+$/.test(digits)) return false;
+
+    let sum = 0;
+    let shouldDouble = false;
+    for (let i = digits.length - 1; i >= 0; i--) {
+      let digit = parseInt(digits[i], 10);
+      if (shouldDouble) {
+        digit *= 2;
+        if (digit > 9) digit -= 9;
+      }
+      sum += digit;
+      shouldDouble = !shouldDouble;
+    }
+    return sum % 10 === 0;
+  }
+
   static redactPages(pages) {
     const tokenMap = {};
     const reverseMap = new Map();
@@ -12,7 +31,7 @@ export class PIIVaultRedactor {
 
     const getToken = (type, originalValue) => {
       const normalized = originalValue.trim();
-      if (!normalized) return originalValue;
+      if (!normalized || normalized.length < 2) return originalValue;
       if (reverseMap.has(normalized)) {
         return reverseMap.get(normalized);
       }
@@ -23,54 +42,59 @@ export class PIIVaultRedactor {
       return token;
     };
 
-    const anchorPersonRegex =
-      /(?<![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])(Tenant|Landlord|Employee|Employer|Client|Customer|Subscriber|Name|Signed\s+by|Арендатор|Арендодатель|Работник|Работодатель|Заказчик|Исполнитель|Клиент|ФИО|Подпись)\s*:\s*([А-ЯЁӘІҢҒҮҰҚӨҺA-Z][а-яёәіңғүұқөһa-z]+(?:\s+[А-ЯЁӘІҢҒҮҰҚӨҺA-Z][а-яёәіңғүұқөһa-z]+){1,2})/g;
+    const colonPersonRegex =
+      /\b(Tenant|Landlord|Employee|Employer|Client|Customer|Subscriber|Lessee|Lessor|Name|Signed\s+by)\s*:\s*([A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z]+){1,2})/g;
+
+    const legalClausePersonRegex =
+      /\b(?:between|by\s+and\s+between|and)\s+([A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z]+){1,2})(?=\s*\(\s*["“]?(?:Tenant|Landlord|Employee|Employer|Client|Customer|Lessee|Lessor)["”]?\s*\))/g;
 
     const anchorAddressRegex =
-      /(?<![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])(Address|Residing\s+at|Location|Premises|Адрес|Проживающий\s+по\s+адресу|Местонахождение|Юридический\s+адрес)\s*:\s*([^\n.;]+(?:Street|St|Ave|Avenue|Blvd|Road|Rd|Ln|Apt|Suite|ZIP|ул\.|улица|пр\.|проспект|мкр\.|микрорайон|д\.|дом|кв\.|квартира|г\.|город|\d{5,6})[^\n.;]*)/gi;
+      /\b(Address|Residing\s+at|Location|Premises)\s*:?\s*([^\n.;]+(?:Street|St|Ave|Avenue|Blvd|Boulevard|Road|Rd|Ln|Lane|Way|Dr|Drive|Apt|Suite|ZIP|\d{5})[^\n.;]*)/gi;
+
+    const usStreetAddressRegex =
+      /\b\d{1,6}\s+[A-Z0-9][A-Za-z0-9\s.-]{2,35}\s+(?:Street|St|Avenue|Ave|Boulevard|Blvd|Road|Rd|Lane|Ln|Drive|Dr|Way|Court|Ct)\.?(?:,\s*(?:Apt|Suite|Unit|#)\s*[A-Za-z0-9-]+)?(?:,\s*[A-Z][a-zA-Z\s]+,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?)?/g;
 
     const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-
-    const phoneRegex =
-      /(?<!\d)(?:\+7|8|\+?1)[-.\s]?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{2}[-.\s]?\d{2}(?!\d)/g;
-
+    const phoneRegex = /\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/g;
     const ssnOrIinRegex = /\b(?:\d{3}-\d{2}-\d{4}|\d{12})\b/g;
-
-    const cardOrIbanRegex =
-      /\b(?:KZ[A-Z0-9]{18}|[A-Z]{2}\d{2}[A-Z0-9]{11,26}|\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4})\b/g;
+    const ibanRegex = /\b[A-Z]{2}\d{2}[A-Z0-9]{11,26}\b/g;
+    const cardCandidateRegex = /\b(?:\d{4}[-\s]?){3}\d{1,7}\b/g;
 
     const redactedPages = pages.map((page) => {
       let text = page.text || '';
 
-      // 1. Якорные имена
-      text = text.replace(anchorPersonRegex, (_, prefix, name) => {
+      text = text.replace(colonPersonRegex, (_, prefix, name) => {
         return `${prefix}: ${getToken('PERSON', name)}`;
       });
 
-      // 2. Повторные упоминания имен (от длинных к коротким)
-      const sortedPersons = [...reverseMap.entries()]
-        .filter(([_, token]) => token.startsWith('[PERSON_'))
-        .sort((a, b) => b[0].length - a[0].length);
-
-      for (const [original, token] of sortedPersons) {
-        const escaped = original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const wordBoundaryRegex = new RegExp(
-          `(?<![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])${escaped}(?![А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһA-Za-z0-9_])`,
-          'g'
-        );
-        text = text.replace(wordBoundaryRegex, token);
-      }
-
-      // 3. Якорные адреса
-      text = text.replace(anchorAddressRegex, (_, prefix, addr) => {
-        return `${prefix}: ${getToken('ADDRESS', addr)}`;
+      text = text.replace(legalClausePersonRegex, (fullMatch, name) => {
+        return fullMatch.replace(name, getToken('PERSON', name));
       });
 
-      // 4. Структурированные идентификаторы
+      for (const [original, token] of reverseMap.entries()) {
+        if (token.startsWith('[PERSON_')) {
+          const escaped = original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          text = text.replace(new RegExp(`\\b${escaped}\\b`, 'g'), token);
+        }
+      }
+
+      text = text.replace(anchorAddressRegex, (_, prefix, addr) => {
+        const sep = prefix.includes(':') ? ' ' : ': ';
+        return `${prefix}${sep}${getToken('ADDRESS', addr)}`;
+      });
+
+      text = text.replace(usStreetAddressRegex, (addr) => {
+        return getToken('ADDRESS', addr);
+      });
+
       text = text.replace(emailRegex, (m) => getToken('EMAIL', m));
       text = text.replace(phoneRegex, (m) => getToken('PHONE', m));
       text = text.replace(ssnOrIinRegex, (m) => getToken('ID', m));
-      text = text.replace(cardOrIbanRegex, (m) => getToken('ID', m));
+      text = text.replace(ibanRegex, (m) => getToken('ID', m));
+
+      text = text.replace(cardCandidateRegex, (m) => {
+        return this.isValidLuhn(m) ? getToken('ID', m) : m;
+      });
 
       return {
         page_num: page.page_num,

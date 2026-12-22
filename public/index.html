@@ -12,8 +12,8 @@
     <div class="brand">
       <div class="logo">L</div>
       <div>
-        <h1>Leo Consumer Guardian</h1>
-        <p>Zero-Knowledge Browser AI Contract Auditor</p>
+        <h1>Leo Consumer Guardian <span style="font-size:11px; background:#064e3b; color:#6ee7b7; padding:2px 8px; border-radius:999px; margin-left:6px; vertical-align:middle;">Open Agentic Web 0.3</span></h1>
+        <p>100% Client-Side PII Redaction & Deterministic Contract Guardrails</p>
       </div>
     </div>
 
@@ -26,10 +26,14 @@
 
       <select id="mode-select">
         <option value="DEMO">Mode: Smart Demo (No Key)</option>
-        <option value="LIVE">Mode: Live LLM API (BYOK)</option>
+        <option value="LIVE">Mode: Live Mozilla Otari / LLM (BYOK)</option>
       </select>
 
-      <input id="api-key-input" type="password" placeholder="sk-... (API Key)" class="hidden" />
+      <input id="api-key-input" type="password" placeholder="API Key (sk-...)" class="hidden" style="width:150px;" />
+      <input id="api-endpoint-input" type="text" value="https://mozilla.org" placeholder="Endpoint URL" class="hidden" style="background:#1e293b; color:#f1f5f9; border:1px solid #334155; border-radius:8px; padding:7px 10px; font-size:12px; width:210px;" />
+      <input id="api-model-input" type="text" value="gpt-4o-mini" placeholder="Model" class="hidden" style="background:#1e293b; color:#f1f5f9; border:1px solid #334155; border-radius:8px; padding:7px 10px; font-size:12px; width:110px;" />
+
+      <a href="/partner-rentals.html" target="_blank" class="sample-btn" style="text-decoration:none; padding:8px 12px;">Partner Demo &rarr;</a>
 
       <label class="btn-primary">
         Upload PDF
@@ -39,7 +43,7 @@
   </header>
 
   <div class="samples-bar">
-    <span>1-Click Test Cases:</span>
+    <span>1-Click Jury Test Cases:</span>
     <button data-sample="LEASE" class="sample-btn">1. Lease Trap (PII + Risks)</button>
     <button data-sample="SAAS" class="sample-btn">2. SaaS Terms Trap</button>
     <button data-sample="JOB" class="sample-btn">3. Job Offer IP Grab</button>
@@ -54,7 +58,7 @@
         <button id="btn-run-text">Audit Text Now</button>
       </div>
 
-      <textarea id="contract-textarea" placeholder="Paste contract text here, upload a PDF above, or pick a 1-Click Test Case..."></textarea>
+      <textarea id="contract-textarea" placeholder="Paste contract text here, upload a PDF above, or pick a 1-Click Jury Test Case..."></textarea>
 
       <div id="status-bar">
         Ready. All parsing and PII redaction happen 100% locally in your browser Web Worker.
@@ -75,6 +79,7 @@
         <div id="results-container" class="hidden">
           <div id="injection-banner" class="alert-banner alert-amber hidden"></div>
           <div id="hallucination-banner" class="alert-banner alert-rose hidden"></div>
+          <div id="custom-demo-banner" class="alert-banner hidden" style="background:rgba(30,58,138,0.45); border:1px solid #3b82f6; color:#bfdbfe;"></div>
 
           <div class="score-card">
             <div>
@@ -104,6 +109,15 @@
   <script type="module">
     import { WorkerRPCClient } from '/js/worker-rpc.js';
 
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     const SAMPLES = {
       LEASE: {
         profile: 'APARTMENT_LEASE',
@@ -131,16 +145,26 @@
     const profileSelect = document.getElementById('profile-select');
     const modeSelect = document.getElementById('mode-select');
     const apiKeyInput = document.getElementById('api-key-input');
+    const apiEndpointInput = document.getElementById('api-endpoint-input');
+    const apiModelInput = document.getElementById('api-model-input');
 
     modeSelect.addEventListener('change', () => {
-      apiKeyInput.classList.toggle('hidden', modeSelect.value !== 'LIVE');
+      const isLive = modeSelect.value === 'LIVE';
+      apiKeyInput.classList.toggle('hidden', !isLive);
+      apiEndpointInput.classList.toggle('hidden', !isLive);
+      apiModelInput.classList.toggle('hidden', !isLive);
     });
 
     rpc.onProgress(({ step, message }) => {
       statusBar.textContent = `[Step ${step}/6] ${message}`;
     });
 
-    async function runAudit({ pdfBuffer = null, rawText = null, injectHallucinationTest = false }) {
+    async function runAudit({
+      pdfBuffer = null,
+      rawText = null,
+      injectHallucinationTest = false,
+      isDemoPreset = false
+    }) {
       try {
         statusBar.textContent = 'Starting Zero-Knowledge Worker...';
         const data = await rpc.auditContract({
@@ -148,8 +172,13 @@
           rawText,
           profile: profileSelect.value,
           mode: modeSelect.value,
-          llmConfig: { apiKey: apiKeyInput.value.trim() },
-          injectHallucinationTest
+          otariConfig: {
+            apiKey: apiKeyInput.value.trim(),
+            endpoint: apiEndpointInput.value.trim(),
+            model: apiModelInput.value.trim()
+          },
+          injectHallucinationTest,
+          isDemoPreset
         });
 
         if (data.status !== 'OK') {
@@ -181,9 +210,17 @@
       if (data.evaluation.blockedHallucinations.length > 0) {
         halBanner.classList.remove('hidden');
         const h = data.evaluation.blockedHallucinations[0];
-        halBanner.innerHTML = `<strong>LLM HALLUCINATION BLOCKED (${h.flag}):</strong> Rejected unverified quote: <em>"${h.quote}"</em>`;
+        halBanner.innerHTML = `<strong>LLM HALLUCINATION BLOCKED (${escapeHtml(h.flag)}):</strong> Rejected unverified quote: <em>"${escapeHtml(h.quote)}"</em>`;
       } else {
         halBanner.classList.add('hidden');
+      }
+
+      const customBanner = document.getElementById('custom-demo-banner');
+      if (data.customDemoNotice) {
+        customBanner.classList.remove('hidden');
+        customBanner.innerHTML = `<strong>CUSTOM DOCUMENT IN DEMO MODE:</strong> Local PDF parsing, Prompt Injection Shield, and Zero-Knowledge PII Redaction completed! Switch to <b>Live Mozilla Otari / LLM (BYOK)</b> in the top bar and enter an API key to run live AI clause extraction on custom documents.`;
+      } else {
+        customBanner.classList.add('hidden');
       }
 
       const { safetyScore, overallRisk, risks } = data.evaluation;
@@ -197,22 +234,27 @@
 
       const list = document.getElementById('risks-list');
       list.innerHTML = '';
+
+      if (risks.length === 0 && !data.customDemoNotice) {
+        list.innerHTML = `<div class="risk-card" style="color:#34d399; font-size:13px;">No critical traps detected under the ${escapeHtml(data.evaluation.profile)} ruleset.</div>`;
+      }
+
       for (const r of risks) {
         const card = document.createElement('div');
         card.className = 'risk-card';
         card.innerHTML = `
           <div class="risk-top">
-            <span class="risk-title">${r.title}</span>
-            <span class="risk-page">Page ${r.pageNum}</span>
+            <span class="risk-title">${escapeHtml(r.title)}</span>
+            <span class="risk-page">Page ${Number(r.pageNum) || 1}</span>
           </div>
-          <p class="risk-desc">${r.explanation}</p>
-          <blockquote>"${r.evidenceQuote}"</blockquote>
+          <p class="risk-desc">${escapeHtml(r.explanation)}</p>
+          <blockquote>"${escapeHtml(r.evidenceQuote)}"</blockquote>
           <div class="counter-box">
             <div class="counter-top">
               <span class="counter-label">Suggested Counter-Clause:</span>
               <button class="copy-btn">Copy</button>
             </div>
-            <p class="counter-text">${r.counterClause}</p>
+            <p class="counter-text">${escapeHtml(r.counterClause)}</p>
           </div>
         `;
         card.querySelector('.copy-btn').addEventListener('click', (e) => {
@@ -241,12 +283,12 @@
         const sample = SAMPLES[btn.dataset.sample];
         profileSelect.value = sample.profile;
         textarea.value = sample.text;
-        runAudit({ rawText: sample.text });
+        runAudit({ rawText: sample.text, isDemoPreset: true });
       });
     });
 
     document.getElementById('btn-run-text').addEventListener('click', () => {
-      if (textarea.value.trim()) runAudit({ rawText: textarea.value });
+      if (textarea.value.trim()) runAudit({ rawText: textarea.value, isDemoPreset: false });
     });
 
     document.getElementById('btn-hallucination').addEventListener('click', () => {
@@ -254,7 +296,7 @@
         textarea.value = SAMPLES.LEASE.text;
         profileSelect.value = 'APARTMENT_LEASE';
       }
-      runAudit({ rawText: textarea.value, injectHallucinationTest: true });
+      runAudit({ rawText: textarea.value, injectHallucinationTest: true, isDemoPreset: true });
     });
 
     document.getElementById('pdf-upload').addEventListener('change', async (e) => {
@@ -262,7 +304,7 @@
       if (!file) return;
       const buffer = await file.arrayBuffer();
       textarea.value = `[Loaded local PDF file: ${file.name} (${Math.round(file.size / 1024)} KB)]`;
-      runAudit({ pdfBuffer: buffer });
+      runAudit({ pdfBuffer: buffer, isDemoPreset: false });
     });
 
     document.getElementById('btn-download-receipt').addEventListener('click', () => {

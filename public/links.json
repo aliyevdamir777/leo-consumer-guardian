@@ -1,0 +1,12 @@
+{
+  "schema_version": "0.3",
+  "partners": [
+    {
+      "id": "marrow-point-rentals",
+      "name": "Marrow Point Rentals Demo",
+      "url": "/partner-rentals.html",
+      "relationship": "contract_provider",
+      "allowed_tools": ["audit_contract_public"]
+    }
+  ]
+}

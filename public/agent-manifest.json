@@ -1,0 +1,31 @@
+{
+  "schema_version": "0.3",
+  "id": "leo-consumer-guardian",
+  "name": "Leo Consumer Guardian",
+  "description": "Zero-knowledge client-side AI contract auditor with local PII redaction, prompt injection shield, and deterministic risk rules.",
+  "front_man": "guardian_orchestrator",
+  "network": "/guardian.network.json",
+  "links": "/links.json",
+  "bridge": "/bridge/action-bridge.html",
+  "public_tools": [
+    {
+      "name": "audit_contract_public",
+      "description": "Audits a consumer contract text locally in the browser and returns verified risk findings without uploading PII.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_text": {
+            "type": "string",
+            "description": "Plain text of the contract (max 50,000 characters)."
+          },
+          "profile": {
+            "type": "string",
+            "enum": ["APARTMENT_LEASE", "SAAS_SUBSCRIPTION", "EMPLOYMENT_OFFER"],
+            "default": "APARTMENT_LEASE"
+          }
+        },
+        "required": ["contract_text"]
+      }
+    }
+  ]
+}

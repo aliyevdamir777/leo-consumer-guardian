@@ -1,34 +1,61 @@
 export class EvidenceValidator {
+  static NEGATION_WORDS = new Set(['not', 'no', 'non', 'never', 'without', 'unless', 'except']);
+
   static normalize(str) {
     return String(str || '')
       .toLowerCase()
-      .replace(/['‘’]/g, '')
-      .replace(/[.,\/#!$%\^&\*;:{}=\-`~()«»"“”]/g, ' ')
+      .replace(/([a-z])-\s+([a-z])/g, '$1$2')
+      .replace(/[“”"‘’']/g, '')
+      .replace(/[^a-z0-9\[\]_\s$%.,-]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
 
-  static fuzzyIncludes(haystack, needle) {
+  static getTrigrams(str) {
+    const trigrams = new Set();
+    const padded = `  ${str}  `;
+    for (let i = 0; i < padded.length - 2; i++) {
+      trigrams.add(padded.slice(i, i + 3));
+    }
+    return trigrams;
+  }
+
+  static trigramSimilarity(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    const triA = this.getTrigrams(a);
+    const triB = this.getTrigrams(b);
+    let intersection = 0;
+    for (const t of triA) {
+      if (triB.has(t)) intersection += 1;
+    }
+    return (2 * intersection) / (triA.size + triB.size);
+  }
+
+  static hasMatchingNegations(windowText, needleText) {
+    const windowNegs = windowText.split(' ').filter((w) => this.NEGATION_WORDS.has(w));
+    const needleNegs = needleText.split(' ').filter((w) => this.NEGATION_WORDS.has(w));
+    if (windowNegs.length !== needleNegs.length) return false;
+    return needleNegs.every((neg, idx) => windowNegs[idx] === neg);
+  }
+
+  static fuzzyIncludes(haystack, needle, threshold = 0.85) {
     const cleanHaystack = this.normalize(haystack);
     const cleanNeedle = this.normalize(needle);
 
-    if (!cleanNeedle) return false;
+    if (!cleanNeedle || cleanNeedle.length < 8) return false;
     if (cleanHaystack.includes(cleanNeedle)) return true;
 
-    const needleWords = cleanNeedle.split(' ');
-    if (needleWords.length < 4) return false;
+    const targetLen = cleanNeedle.length;
+    if (cleanHaystack.length < targetLen * 0.8) return false;
 
-    const haystackWords = cleanHaystack.split(' ');
-    const windowSize = needleWords.length;
-
-    for (let i = 0; i <= haystackWords.length - windowSize; i++) {
-      let matches = 0;
-      for (let j = 0; j < windowSize; j++) {
-        if (haystackWords[i + j] === needleWords[j]) {
-          matches += 1;
-        }
-      }
-      if (matches / windowSize >= 0.9) {
+    const step = Math.max(1, Math.floor(targetLen * 0.1));
+    for (let i = 0; i <= cleanHaystack.length - Math.floor(targetLen * 0.85); i += step) {
+      const windowSlice = cleanHaystack.slice(i, i + targetLen + 8);
+      if (
+        this.trigramSimilarity(windowSlice, cleanNeedle) >= threshold &&
+        this.hasMatchingNegations(windowSlice, cleanNeedle)
+      ) {
         return true;
       }
     }
@@ -57,12 +84,12 @@ export class EvidenceValidator {
         };
       }
 
-      const targetPage = redactedPages.find((p) => p.page_num === item.page_num);
-      const pageText = targetPage ? targetPage.text : allRedactedText;
+      const targetPage = item.page_num
+        ? redactedPages.find((p) => p.page_num === item.page_num)
+        : null;
+      const searchScope = targetPage ? targetPage.text : allRedactedText;
 
-      const isFound =
-        this.fuzzyIncludes(pageText, item.evidence_quote) ||
-        this.fuzzyIncludes(allRedactedText, item.evidence_quote);
+      const isFound = this.fuzzyIncludes(searchScope, item.evidence_quote);
 
       if (!isFound) {
         return {
