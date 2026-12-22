@@ -200,7 +200,7 @@
   }
 
   function injectGuardButtons() {
-    const candidates = document.querySelectorAll('button, input[type="submit"], a[role="button"]');
+    const candidates = document.querySelectorAll('button, input[type="submit"], a');
     const keywords = /^(i agree|accept(\s+all)?|sign(\s+now|\s+lease|\s+contract)?|agree\s*&.*|подписать|согласен|принять(\s+все)?)$/i;
 
     candidates.forEach((el) => {
