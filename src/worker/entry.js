@@ -32,7 +32,7 @@ async function extractPdfPages(arrayBuffer) {
     disableWorker: true
   });
   const pdf = await loadingTask.promise;
-  const pages = [];
+  const pages = new Array();
 
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
@@ -52,7 +52,7 @@ function smartChunkPages(redactedPages, maxChunks = 4, chunkSize = 12000, overla
     return [fullText];
   }
 
-  const chunks = [];
+  const chunks = new Array();
   let start = 0;
 
   while (start < fullText.length && chunks.length < maxChunks) {
@@ -70,8 +70,35 @@ function smartChunkPages(redactedPages, maxChunks = 4, chunkSize = 12000, overla
   return chunks;
 }
 
+function normalizeCompletionsUrl(rawEndpoint) {
+  let base = (rawEndpoint || '').trim() || 'https://otari.ai';
+  base = base.replace(/\/+$/, '');
+  if (base === 'https://otari.ai' || base === 'http://otari.ai') {
+    base = 'https://otari.ai';
+  }
+  if (!base.endsWith('/chat/completions')) {
+    base = `${base}/chat/completions`;
+  }
+  return base;
+}
+
+function parseJsonSafely(rawContent) {
+  const cleaned = String(rawContent || '{}')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned || '{}');
+}
+
 async function callLLMRouter({ chunkText, profile, apiKey, endpoint, model }) {
-  const url = (endpoint || '').trim() || 'https://otari.ai';
+  if (!apiKey) {
+    const err = new Error('Live Mode selected, but API Key is empty. Paste your Mozilla Otari / OpenAI-compatible key or switch to Smart Demo Mode.');
+    err.code = 'MISSING_API_KEY';
+    throw err;
+  }
+
+  const url = normalizeCompletionsUrl(endpoint);
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -90,11 +117,24 @@ async function callLLMRouter({ chunkText, profile, apiKey, endpoint, model }) {
   });
 
   if (!response.ok) {
-    throw new Error(`LLM Router API error: HTTP ${response.status}`);
+    const errText = await response.text().catch(() => '');
+    if (response.status === 402) {
+      const err = new Error('LLM Router returned HTTP 402: Insufficient credits on your API key.');
+      err.code = 'INSUFFICIENT_CREDITS';
+      throw err;
+    }
+    if (response.status === 401 || response.status === 403) {
+      const err = new Error(`LLM Router authentication failed (HTTP ${response.status}). Check your API key.`);
+      err.code = 'INVALID_API_KEY';
+      throw err;
+    }
+    throw new Error(`LLM Router API error: HTTP ${response.status} ${errText.slice(0, 120)}`);
   }
+
   const data = await response.json();
-  const rawContent = data.choices?.[0]?.message?.content || '{}';
-  return JSON.parse(rawContent);
+  const firstChoice = Array.isArray(data.choices) ? data.choices.at(0) : null;
+  const rawContent = firstChoice?.message?.content || '{}';
+  return parseJsonSafely(rawContent);
 }
 
 self.onmessage = async (event) => {
@@ -117,7 +157,7 @@ self.onmessage = async (event) => {
     } = payload;
 
     postProgress(1, 'Parsing document locally in Web Worker...');
-    let originalPages = [];
+    let originalPages = new Array();
     if (pdfBuffer) {
       originalPages = await extractPdfPages(pdfBuffer);
     } else if (rawText) {
@@ -149,10 +189,10 @@ self.onmessage = async (event) => {
     const chunks = smartChunkPages(redactedPages);
     const docHash = await sha256Hex(redactedFullText);
 
-    let chunkResults = [];
+    let chunkResults = new Array();
     let customDemoNotice = false;
 
-    if (mode === 'LIVE' && otariConfig.apiKey) {
+    if (mode === 'LIVE') {
       chunkResults = await Promise.all(
         chunks.map((chunkText) =>
           callLLMRouter({
@@ -217,9 +257,9 @@ self.onmessage = async (event) => {
           redactedCount: Object.keys(tokenMap).length,
           tokenMapPreview: Object.keys(tokenMap),
           networkPayloadPreview: {
-            endpoint: (otariConfig.endpoint || '').trim() || 'https://otari.ai',
+            endpoint: normalizeCompletionsUrl(otariConfig.endpoint),
             chunksCount: chunks.length,
-            sentTextSample: chunks[0]
+            sentTextSample: chunks.at(0) || ''
           }
         },
         verifiedFacts: verifiedArray,

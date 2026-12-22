@@ -33,7 +33,7 @@
 
       <input id="api-key-input" type="password" placeholder="API Key (sk-...)" class="hidden" style="width:150px;" />
       <input id="api-endpoint-input" type="text" value="https://otari.ai" placeholder="Endpoint URL" class="hidden" style="background:#1e293b; color:#f1f5f9; border:1px solid #334155; border-radius:8px; padding:7px 10px; font-size:12px; width:210px;" />
-      <input id="api-model-input" type="text" value="alibaba/qwen-3.5-35b-a3b" placeholder="Model" class="hidden" style="background:#1e293b; color:#f1f5f9; border:1px solid #334155; border-radius:8px; padding:7px 10px; font-size:12px; width:110px;" />
+      <input id="api-model-input" type="text" value="alibaba/qwen-3.5-35b-a3b" placeholder="Model" class="hidden" style="background:#1e293b; color:#f1f5f9; border:1px solid #334155; border-radius:8px; padding:7px 10px; font-size:12px; width:140px;" />
 
       <a href="/partner-rentals.html" target="_blank" class="sample-btn" style="text-decoration:none; padding:8px 12px;">Partner Demo &rarr;</a>
 
@@ -76,6 +76,14 @@
       <div id="view-risks">
         <div id="empty-state" style="text-align:center; padding: 60px 0; color:#64748b; font-size:14px;">
           Select a sample contract or upload a PDF to run a Zero-Knowledge safety audit.
+        </div>
+
+        <div id="error-state" class="hidden" style="padding: 18px; border-radius: 12px; border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(120, 53, 15, 0.25); color: #fef3c7; margin-top: 12px;">
+          <div id="error-title" style="font-weight: 700; font-size: 14px; color: #fbbf24; margin-bottom: 6px;"></div>
+          <p id="error-desc" style="font-size: 13px; color: #e2e8f0; line-height: 1.5; margin-bottom: 14px;"></p>
+          <button id="btn-fallback-demo" style="background: #10b981; color: #022c22; border: none; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;">
+            Switch to Smart Demo Mode &amp; Re-Run
+          </button>
         </div>
 
         <div id="results-container" class="hidden">
@@ -141,6 +149,7 @@
 
     const rpc = new WorkerRPCClient('/workers/guardian.worker.js');
     let lastAuditData = null;
+    let lastRunParams = null;
 
     const statusBar = document.getElementById('status-bar');
     const textarea = document.getElementById('contract-textarea');
@@ -149,6 +158,9 @@
     const apiKeyInput = document.getElementById('api-key-input');
     const apiEndpointInput = document.getElementById('api-endpoint-input');
     const apiModelInput = document.getElementById('api-model-input');
+    const emptyState = document.getElementById('empty-state');
+    const errorState = document.getElementById('error-state');
+    const resultsContainer = document.getElementById('results-container');
 
     modeSelect.addEventListener('change', () => {
       const isLive = modeSelect.value === 'LIVE';
@@ -161,12 +173,44 @@
       statusBar.textContent = `[Step ${step}/6] ${message}`;
     });
 
+    function showErrorCard(errMsg) {
+      resultsContainer.classList.add('hidden');
+      emptyState.classList.add('hidden');
+      errorState.classList.remove('hidden');
+
+      const is402 = String(errMsg).includes('402') || String(errMsg).toLowerCase().includes('credits');
+      document.getElementById('error-title').textContent = is402
+        ? 'Mozilla Otari Credits Depleted (HTTP 402)'
+        : 'Live LLM Router Error';
+      document.getElementById('error-desc').textContent = is402
+        ? 'Your API key has insufficient balance for Live inference on this model. You can top up credits on otari.ai or run the built-in Smart Demo Mode instantly without an API key.'
+        : errMsg;
+    }
+
+    document.getElementById('btn-fallback-demo').addEventListener('click', () => {
+      modeSelect.value = 'DEMO';
+      apiKeyInput.classList.add('hidden');
+      apiEndpointInput.classList.add('hidden');
+      apiModelInput.classList.add('hidden');
+      if (lastRunParams) {
+        runAudit({ ...lastRunParams, isDemoPreset: true });
+      } else if (textarea.value.trim()) {
+        runAudit({ rawText: textarea.value, isDemoPreset: true });
+      }
+    });
+
     async function runAudit({
       pdfBuffer = null,
       rawText = null,
       injectHallucinationTest = false,
       isDemoPreset = false
     }) {
+      lastRunParams = { pdfBuffer, rawText, injectHallucinationTest, isDemoPreset };
+      errorState.classList.add('hidden');
+      resultsContainer.classList.add('hidden');
+      emptyState.classList.remove('hidden');
+      emptyState.textContent = 'Running Zero-Knowledge audit inside isolated Web Worker...';
+
       try {
         statusBar.textContent = 'Starting Zero-Knowledge Worker...';
         const data = await rpc.auditContract({
@@ -185,6 +229,7 @@
 
         if (data.status !== 'OK') {
           statusBar.textContent = `Warning: ${data.message}`;
+          emptyState.textContent = data.message;
           return;
         }
 
@@ -193,12 +238,14 @@
         statusBar.textContent = `Audit complete! SHA-256: ${data.docHash.slice(0, 16)}...`;
       } catch (err) {
         statusBar.textContent = `Error: ${err.message}`;
+        showErrorCard(err.message);
       }
     }
 
     function renderResults(data) {
-      document.getElementById('empty-state').classList.add('hidden');
-      document.getElementById('results-container').classList.remove('hidden');
+      emptyState.classList.add('hidden');
+      errorState.classList.add('hidden');
+      resultsContainer.classList.remove('hidden');
 
       const injBanner = document.getElementById('injection-banner');
       if (data.injectionScan.detected) {
@@ -211,7 +258,7 @@
       const halBanner = document.getElementById('hallucination-banner');
       if (data.evaluation.blockedHallucinations.length > 0) {
         halBanner.classList.remove('hidden');
-        const h = data.evaluation.blockedHallucinations[0];
+        const h = data.evaluation.blockedHallucinations.at(0);
         halBanner.innerHTML = `<strong>LLM HALLUCINATION BLOCKED (${escapeHtml(h.flag)}):</strong> Rejected unverified quote: <em>"${escapeHtml(h.quote)}"</em>`;
       } else {
         halBanner.classList.add('hidden');
@@ -302,7 +349,8 @@
     });
 
     document.getElementById('pdf-upload').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
+      const filesList = e.target.files;
+      const file = filesList && filesList.length > 0 ? filesList.item(0) : null;
       if (!file) return;
       const buffer = await file.arrayBuffer();
       textarea.value = `[Loaded local PDF file: ${file.name} (${Math.round(file.size / 1024)} KB)]`;
