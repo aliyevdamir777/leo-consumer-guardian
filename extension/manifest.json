@@ -1,0 +1,14 @@
+﻿{
+  "manifest_version": 3,
+  "name": "Leo Consumer Guardian — Zero-Leakage Contract Shield",
+  "version": "0.3.0",
+  "description": "Protects consumers across the Open Agentic Web by auditing contracts locally before you click I Agree or Sign.",
+  "permissions": ["activeTab"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
