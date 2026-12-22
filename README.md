@@ -1,6 +1,6 @@
 # 🛡️ Leo Consumer Guardian
 
-**Zero-Knowledge Browser AI Contract Auditor & Deterministic Guardrails Engine.**
+**Zero-Leakage Browser AI Contract Auditor & Deterministic Guardrails Engine.**
 
 Leo Consumer Guardian audits residential leases, SaaS terms of service, and employment offers **100% locally inside a browser Web Worker**. Your personal data (names, SSNs, addresses, emails, card numbers) never leaves your device.
 
@@ -8,12 +8,12 @@ Leo Consumer Guardian audits residential leases, SaaS terms of service, and empl
 
 ## ✨ Key Security Architecture
 
-Unlike standard "Chat with PDF" wrappers that upload sensitive documents to third-party servers and trust raw LLM outputs, Leo enforces a strict **Zero-Knowledge + Deterministic Guardrails** pipeline:
+Unlike standard "Chat with PDF" wrappers that upload sensitive documents to third-party servers and trust raw LLM outputs, Leo enforces a strict **Zero-Leakage + Deterministic Guardrails** pipeline:
 
 ```mermaid
 flowchart LR
     A[Local PDF / Text] --> B[Web Worker Sandbox]
-    subgraph Browser ["Client Browser (Zero-Knowledge Boundary)"]
+    subgraph Browser ["Client Browser (Zero-Leakage Boundary)"]
         B --> C[PromptInjectionShield]
         C --> D[PIIVaultRedactor]
         D -->|tokenMap stays local| E[(Local Memory)]

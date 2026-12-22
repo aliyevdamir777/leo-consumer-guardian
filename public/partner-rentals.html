@@ -79,7 +79,7 @@ Email: john.doe@example.com
   </div>
 
   <!-- Hidden Open Agentic Web Cross-Origin Bridge Frame -->
-  <iframe id="leo-bridge-frame" src="/bridge/action-bridge.html" style="display:none;"></iframe>
+  <iframe id="leo-bridge-frame" src="https://leo-consumer-guardian.pages.dev/bridge/action-bridge.html" style="display:none;"></iframe>
 
   <script>
     const bridgeFrame = document.getElementById('leo-bridge-frame');
@@ -110,7 +110,7 @@ Email: john.doe@example.com
         }
 
         const res = data.result;
-        statusEl.textContent = `Zero-Knowledge Bridge Audit Complete! Masked ${res.redactedPIICount} PII item(s) locally. SHA-256: ${res.docHash.slice(0, 14)}...`;
+        statusEl.textContent = `Zero-Leakage Bridge Audit Complete! Masked ${res.redactedPIICount} PII item(s) locally. SHA-256: ${res.docHash.slice(0, 14)}...`;
 
         if (res.overallRisk === 'DANGER') {
           signBtn.disabled = true;
@@ -122,7 +122,7 @@ Email: john.doe@example.com
               ⚠️ DANGEROUS LEASE DETECTED (Safety Score: ${res.safetyScore}/100)
             </div>
             <p style="font-size:12px; color:#fecdd3; margin-bottom:10px;">
-              Leo Consumer Guardian audited this contract locally inside a Zero-Knowledge Web Worker (${res.redactedPIICount} PII items stripped) and blocked signing due to ${res.risks.length} predatory clauses:
+              Leo Consumer Guardian audited this contract locally inside a Zero-Leakage Web Worker (${res.redactedPIICount} PII items stripped) and blocked signing due to ${res.risks.length} predatory clauses:
             </p>
             <ul style="font-size:12px; color:#ffe4e6; padding-left:18px; line-height:1.6;">
               ${res.risks.map((r) => `<li><strong>${r.title}:</strong> ${r.explanation}</li>`).join('')}
@@ -135,7 +135,7 @@ Email: john.doe@example.com
     verifyBtn.addEventListener('click', () => {
       const leaseText = document.getElementById('partner-lease-text').textContent;
       verifyBtn.disabled = true;
-      verifyBtn.textContent = '⏳ Auditing via Zero-Knowledge Bridge...';
+      verifyBtn.textContent = '⏳ Auditing via Zero-Leakage Bridge...';
       statusEl.textContent = 'Invoking public tool audit_contract_public over postMessage...';
 
       bridgeFrame.contentWindow.postMessage(

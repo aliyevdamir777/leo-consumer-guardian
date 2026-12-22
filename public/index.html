@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Leo Consumer Guardian — Zero-Knowledge Contract Auditor</title>
+  <title>Leo Consumer Guardian — Zero-Leakage Contract Auditor</title>
   <link rel="stylesheet" href="/styles.css" />
   <link rel="agent-manifest" href="/agent-manifest.json" />
   <link rel="agent-network" href="/guardian.network.json" />
@@ -70,12 +70,12 @@
     <section>
       <div class="tabs">
         <button id="tab-risks" class="tab-btn active">Risk Audit Report</button>
-        <button id="tab-zk" class="tab-btn">Zero-Knowledge Inspector</button>
+        <button id="tab-zk" class="tab-btn">Zero-Leakage Inspector</button>
       </div>
 
       <div id="view-risks">
         <div id="empty-state" style="text-align:center; padding: 60px 0; color:#64748b; font-size:14px;">
-          Select a sample contract or upload a PDF to run a Zero-Knowledge safety audit.
+          Select a sample contract or upload a PDF to run a Zero-Leakage safety audit.
         </div>
 
         <div id="error-state" class="hidden" style="padding: 18px; border-radius: 12px; border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(120, 53, 15, 0.25); color: #fef3c7; margin-top: 12px;">
@@ -111,7 +111,7 @@
           <p style="font-size:12px; color:#94a3b8;">Exact sanitized payload leaving your browser (PII stripped locally):</p>
           <button id="btn-download-receipt" class="sample-btn hidden">Download SHA-256 Receipt</button>
         </div>
-        <pre id="zk-json-output">Run an audit first to inspect the Zero-Knowledge network payload.</pre>
+        <pre id="zk-json-output">Run an audit first to inspect the Zero-Leakage network payload.</pre>
       </div>
     </section>
   </main>
@@ -209,10 +209,10 @@
       errorState.classList.add('hidden');
       resultsContainer.classList.add('hidden');
       emptyState.classList.remove('hidden');
-      emptyState.textContent = 'Running Zero-Knowledge audit inside isolated Web Worker...';
+      emptyState.textContent = 'Running Zero-Leakage audit inside isolated Web Worker...';
 
       try {
-        statusBar.textContent = 'Starting Zero-Knowledge Worker...';
+        statusBar.textContent = 'Starting Zero-Leakage Worker...';
         const data = await rpc.auditContract({
           pdfBuffer,
           rawText,
@@ -267,7 +267,7 @@
       const customBanner = document.getElementById('custom-demo-banner');
       if (data.customDemoNotice) {
         customBanner.classList.remove('hidden');
-        customBanner.innerHTML = `<strong>CUSTOM DOCUMENT IN DEMO MODE:</strong> Local PDF parsing, Prompt Injection Shield, and Zero-Knowledge PII Redaction completed! Switch to <b>Live Mozilla Otari / LLM (BYOK)</b> in the top bar and enter an API key to run live AI clause extraction on custom documents.`;
+        customBanner.innerHTML = `<strong>CUSTOM DOCUMENT IN DEMO MODE:</strong> Local PDF parsing, Prompt Injection Shield, and Zero-Leakage PII Redaction completed! Switch to <b>Live Mozilla Otari / LLM (BYOK)</b> in the top bar and enter an API key to run live AI clause extraction on custom documents.`;
       } else {
         customBanner.classList.add('hidden');
       }
@@ -279,7 +279,7 @@
       badge.className = overallRisk === 'DANGER' ? 'badge-danger' : overallRisk === 'CAUTION' ? 'badge-caution' : 'badge-safe';
 
       document.getElementById('pii-summary').textContent =
-        `Zero-Knowledge Vault masked ${data.zkProof.redactedCount} PII item(s) locally`;
+        `Zero-Leakage Vault masked ${data.zkProof.redactedCount} PII item(s) locally`;
 
       const list = document.getElementById('risks-list');
       list.innerHTML = '';

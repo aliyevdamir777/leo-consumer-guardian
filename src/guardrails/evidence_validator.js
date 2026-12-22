@@ -77,10 +77,12 @@ export class EvidenceValidator {
 
     return findings.map((item) => {
       if (!item.evidence_quote) {
+        const needsQuote = item.value === true || typeof item.value === 'number';
         return {
           ...item,
-          verified: true,
-          status: 'NO_QUOTE_REQUIRED'
+          verified: !needsQuote,
+          flag: needsQuote ? 'MISSING_EVIDENCE_QUOTE' : null,
+          status: needsQuote ? 'REJECTED_NO_QUOTE' : 'NO_QUOTE_REQUIRED'
         };
       }
 

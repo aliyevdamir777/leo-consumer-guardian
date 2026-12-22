@@ -91,6 +91,19 @@ function parseJsonSafely(rawContent) {
   return JSON.parse(cleaned || '{}');
 }
 
+function safeParseLLMJson(rawContent) {
+  const cleaned = String(rawContent || '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error('LLM returned no valid JSON object');
+  }
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
 async function callLLMRouter({ chunkText, profile, apiKey, endpoint, model }) {
   if (!apiKey) {
     const err = new Error('Live Mode selected, but API Key is empty. Paste your Mozilla Otari / OpenAI-compatible key or switch to Smart Demo Mode.');
