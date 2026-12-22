@@ -71,7 +71,7 @@ function smartChunkPages(redactedPages, maxChunks = 4, chunkSize = 12000, overla
 }
 
 async function callLLMRouter({ chunkText, profile, apiKey, endpoint, model }) {
-  const url = (endpoint || '').trim() || 'https://mozilla.org';
+  const url = (endpoint || '').trim() || 'https://otari.ai';
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -79,7 +79,7 @@ async function callLLMRouter({ chunkText, profile, apiKey, endpoint, model }) {
       Authorization: `Bearer ${apiKey}`
     },
     body: JSON.stringify({
-      model: (model || '').trim() || 'gpt-4o-mini',
+      model: (model || '').trim() || 'alibaba/qwen-3.5-35b-a3b',
       temperature: 0,
       response_format: { type: 'json_object' },
       messages: [
@@ -217,7 +217,7 @@ self.onmessage = async (event) => {
           redactedCount: Object.keys(tokenMap).length,
           tokenMapPreview: Object.keys(tokenMap),
           networkPayloadPreview: {
-            endpoint: (otariConfig.endpoint || '').trim() || 'https://mozilla.org',
+            endpoint: (otariConfig.endpoint || '').trim() || 'https://otari.ai',
             chunksCount: chunks.length,
             sentTextSample: chunks[0]
           }
