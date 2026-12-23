@@ -1,72 +1,47 @@
-export class ChunkMerger {
+﻿export class ChunkMerger {
   static MIN_KEYS = new Set(['eviction_notice_days']);
   static MAX_KEYS = new Set(['late_fee_percent', 'non_compete_months']);
-  static NUMERIC_KEYS = new Set(['eviction_notice_days', 'late_fee_percent', 'non_compete_months']);
 
-  static coerceValue(key, rawValue) {
-    if (rawValue === null || rawValue === undefined) return null;
+  /**
+   * Детерминированное слияние УЖЕ ПРОВЕРЕННЫХ фактов из параллельных чанков.
+   * Вызывается СТРОГО ПОСЛЕ EvidenceValidator, чтобы случайные числа или
+   * галлюцинации на границах чанков не перезаписали подтвержденные риски.
+   */
+  static mergeVerified(verifiedChunkArrays) {
+    const mergedMap = {};
 
-    if (this.NUMERIC_KEYS.has(key)) {
-      if (typeof rawValue === 'number' && !Number.isNaN(rawValue)) return rawValue;
-      if (typeof rawValue === 'string') {
-        const match = rawValue.match(/-?\d+(\.\d+)?/);
-        return match ? parseFloat(match[0]) : null;
-      }
-      return null;
-    }
+    for (const verifiedList of verifiedChunkArrays) {
+      if (!Array.isArray(verifiedList)) continue;
 
-    if (typeof rawValue === 'boolean') return rawValue;
-    if (typeof rawValue === 'string') {
-      const lower = rawValue.trim().toLowerCase();
-      if (lower === 'true' || lower === 'yes' || lower === '1') return true;
-      if (lower === 'false' || lower === 'no' || lower === '0') return false;
-    }
-    return Boolean(rawValue);
-  }
+      for (const entry of verifiedList) {
+        if (!entry || !entry.key) continue;
 
-  static merge(chunkResults) {
-    const merged = {};
+        if (entry.verified === false && entry.value !== false && entry.value !== null) {
+          if (!mergedMap[entry.key]) {
+            mergedMap[entry.key] = { ...entry };
+          }
+          continue;
+        }
 
-    for (const chunk of chunkResults) {
-      if (!chunk || typeof chunk !== 'object') continue;
+        const key = entry.key;
+        const current = mergedMap[key];
+        const val = entry.value;
 
-      for (const [key, entry] of Object.entries(chunk)) {
-        if (!entry || typeof entry !== 'object') continue;
-
-        const current = merged[key];
-        const val = this.coerceValue(key, entry.value);
-        const pageNum =
-          typeof entry.page_num === 'number'
-            ? entry.page_num
-            : parseInt(entry.page_num, 10) || null;
-
-        if (!current) {
-          merged[key] = {
-            value: val,
-            evidence_quote: entry.evidence_quote || null,
-            page_num: pageNum
-          };
+        if (!current || (current.verified === false && entry.verified !== false)) {
+          mergedMap[key] = { ...entry };
           continue;
         }
 
         if (typeof val === 'boolean') {
           if (val === true && current.value !== true) {
-            merged[key] = {
-              value: true,
-              evidence_quote: entry.evidence_quote || current.evidence_quote,
-              page_num: pageNum ?? current.page_num
-            };
+            mergedMap[key] = { ...entry };
           }
           continue;
         }
 
         if (typeof val === 'number') {
           if (typeof current.value !== 'number') {
-            merged[key] = {
-              value: val,
-              evidence_quote: entry.evidence_quote || null,
-              page_num: pageNum
-            };
+            mergedMap[key] = { ...entry };
             continue;
           }
 
@@ -77,16 +52,12 @@ export class ChunkMerger {
               : val > current.value;
 
           if (shouldReplace) {
-            merged[key] = {
-              value: val,
-              evidence_quote: entry.evidence_quote || current.evidence_quote,
-              page_num: pageNum ?? current.page_num
-            };
+            mergedMap[key] = { ...entry };
           }
         }
       }
     }
 
-    return merged;
+    return mergedMap;
   }
 }

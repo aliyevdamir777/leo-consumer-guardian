@@ -3,6 +3,11 @@
     "model_name": "otari-router",
     "class": "browser_agent"
   },
+  "commondefs": {
+    "replacement_strings": {
+      "instructions_prefix": "You are Leo Consumer Guardian, a privacy-first contract safety agent."
+    }
+  },
   "agents": [
     {
       "name": "guardian_orchestrator",
@@ -10,23 +15,33 @@
         "description": "Front-man orchestrator interacting with users and external Open Agentic Web sites."
       },
       "instructions": "You are Leo Consumer Guardian, a privacy-first contract safety agent. Help users inspect leases, SaaS terms, and job offers. Delegate contract analysis to contract_auditor_worker.",
-      "tools": ["contract_auditor_worker"]
+      "tools": [
+        "contract_auditor_worker"
+      ]
     },
     {
       "name": "contract_auditor_worker",
       "function": {
-        "description": "Executes local zero-knowledge contract auditing inside an isolated Web Worker.",
+        "description": "Executes local zero-leakage contract auditing inside an isolated Web Worker.",
         "parameters": {
           "type": "object",
           "properties": {
-            "contract_text": { "type": "string" },
-            "profile": { "type": "string" }
+            "contract_text": {
+              "type": "string"
+            },
+            "profile": {
+              "type": "string"
+            }
           },
-          "required": ["contract_text"]
+          "required": [
+            "contract_text"
+          ]
         }
       },
       "instructions": "Run the local PII redactor, prompt injection shield, evidence validator, and deterministic rules engine.",
-      "tools": ["audit_contract_public"]
+      "tools": [
+        "audit_contract_public"
+      ]
     }
   ]
 }

@@ -1,102 +1,115 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Leo Consumer Guardian — Open Agentic Web Action Bridge</title>
+  <title>Leo Consumer Guardian — Open Agentic Web Bridge</title>
 </head>
 <body>
   <script type="module">
     import { WorkerRPCClient } from '/js/worker-rpc.js';
 
-    // Open Agentic Web Bridge Configuration
     const BRIDGE_CONFIG = {
-      schemaVersion: '0.3',
-      callerOrigins: ['*'],
+      protocolVersion: '0.3',
+      allowedProfiles: new Set(['APARTMENT_LEASE', 'SAAS_SUBSCRIPTION', 'EMPLOYMENT_OFFER']),
       maxPayloadChars: 50000,
-      maxRequestsPerMinute: 20
+      maxCallsPerMinute: 10,
+      maxCallsPerSession: 50
     };
 
-    const rpc = new WorkerRPCClient('/workers/guardian.worker.js', 25000);
-    const requestTimestamps = [];
+    const rpc = new WorkerRPCClient('/workers/guardian.worker.js');
+    const inMemoryCounts = { sessionCount: 0, timestamps: [] };
 
-    function isRateLimited() {
+    function checkRateLimit(origin) {
+      const storageKey = `leo_bridge_rl_${origin || 'unknown'}`;
       const now = Date.now();
-      while (requestTimestamps.length > 0 && now - requestTimestamps[0] > 60000) {
-        requestTimestamps.shift();
+      let state = { ...inMemoryCounts };
+
+      try {
+        const raw = sessionStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.sessionCount = Math.max(state.sessionCount, parsed.sessionCount || 0);
+          state.timestamps = parsed.timestamps || [];
+        }
+      } catch (_) {}
+
+      state.timestamps = state.timestamps.filter((ts) => now - ts < 60000);
+
+      if (state.sessionCount >= BRIDGE_CONFIG.maxCallsPerSession) {
+        return { allowed: false, code: 'RATE_LIMIT_SESSION_EXCEEDED' };
       }
-      if (requestTimestamps.length >= BRIDGE_CONFIG.maxRequestsPerMinute) {
-        return true;
+      if (state.timestamps.length >= BRIDGE_CONFIG.maxCallsPerMinute) {
+        return { allowed: false, code: 'RATE_LIMIT_MINUTE_EXCEEDED' };
       }
-      requestTimestamps.push(now);
-      return false;
+
+      state.sessionCount += 1;
+      state.timestamps.push(now);
+      inMemoryCounts.sessionCount = state.sessionCount;
+      inMemoryCounts.timestamps = state.timestamps;
+
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify(state));
+      } catch (_) {}
+
+      return { allowed: true };
     }
 
     window.addEventListener('message', async (event) => {
+      if (event.source === window) return;
+
       const msg = event.data;
-      if (!msg || msg.source !== 'OAW_CALLER' || msg.tool !== 'audit_contract_public') {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type !== 'AGENTIC_TOOL_CALL' || msg.tool !== 'audit_contract_public') {
         return;
       }
 
       const reply = (payload) => {
         event.source?.postMessage(
           {
-            source: 'LEO_GUARDIAN_BRIDGE',
-            callId: msg.callId,
+            type: 'AGENTIC_TOOL_RESULT',
+            callId: typeof msg.callId === 'string' ? msg.callId : null,
             ...payload
           },
           event.origin === 'null' ? '*' : event.origin
         );
       };
 
-      if (isRateLimited()) {
-        reply({ ok: false, error: 'RATE_LIMIT_EXCEEDED: Max 20 requests/minute.' });
+      const rateCheck = checkRateLimit(event.origin);
+      if (!rateCheck.allowed) {
+        reply({ ok: false, error: rateCheck.code });
         return;
       }
 
-      const contractText = String(msg.args?.contract_text || '');
-      const profile = msg.args?.profile || 'APARTMENT_LEASE';
-
+      const contractText = typeof msg.args?.contract_text === 'string' ? msg.args.contract_text : '';
       if (!contractText.trim()) {
-        reply({ ok: false, error: 'INVALID_PAYLOAD: contract_text is empty.' });
+        reply({ ok: false, error: 'EMPTY_PAYLOAD', message: 'contract_text must be a non-empty string.' });
         return;
       }
 
       if (contractText.length > BRIDGE_CONFIG.maxPayloadChars) {
         reply({
           ok: false,
-          error: `PAYLOAD_TOO_LARGE: Exceeds ${BRIDGE_CONFIG.maxPayloadChars} character limit.`
+          error: 'PAYLOAD_TOO_LARGE',
+          message: `Contract text exceeds ${BRIDGE_CONFIG.maxPayloadChars} characters limit.`
         });
         return;
       }
+
+      const profile = BRIDGE_CONFIG.allowedProfiles.has(msg.args?.profile)
+        ? msg.args.profile
+        : 'APARTMENT_LEASE';
 
       try {
         const result = await rpc.auditContract({
           rawText: contractText,
           profile,
-          mode: 'DEMO',
-          isDemoPreset: true
+          mode: 'DEMO'
         });
-
-        reply({
-          ok: true,
-          result: {
-            docHash: result.docHash,
-            injectionBlocked: result.injectionScan.detected,
-            redactedPIICount: result.zkProof.redactedCount,
-            safetyScore: result.evaluation.safetyScore,
-            overallRisk: result.evaluation.overallRisk,
-            risks: result.evaluation.risks
-          }
-        });
+        reply({ ok: true, result });
       } catch (err) {
-        reply({ ok: false, error: err.message || 'Bridge audit failed' });
+        reply({ ok: false, error: 'AUDIT_FAILED', message: err.message });
       }
     });
-
-    // Notify parent frame that bridge is ready
-    if (window.parent !== window) {
-      window.parent.postMessage({ source: 'LEO_GUARDIAN_BRIDGE', ready: true }, '*');
-    }
   </script>
 </body>
 </html>

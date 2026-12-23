@@ -1,12 +1,17 @@
-{
+﻿{
   "name": "leo-consumer-guardian",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./guardrails": "./src/guardrails/index.js"
+  },
   "scripts": {
     "build:worker": "esbuild src/worker/entry.js --bundle --format=iife --minify --outfile=public/workers/guardian.worker.js",
-    "build": "npm run build:worker",
-    "dev": "npx http-server public -p 3000 -c-1"
+    "build:network": "node scripts/build_network.mjs --check",
+    "build": "npm run build:worker && npm run build:network",
+    "test": "node --test tests/*.test.js",
+    "dev": "npx wrangler pages dev public --port 3000"
   },
   "dependencies": {
     "pdfjs-dist": "^4.10.38"
