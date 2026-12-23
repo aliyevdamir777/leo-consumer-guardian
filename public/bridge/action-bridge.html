@@ -16,7 +16,8 @@
       maxCallsPerSession: 50
     };
 
-    const rpc = new WorkerRPCClient('/workers/guardian.worker.js');
+    const workerUrl = new URL('/workers/guardian.worker.js', window.location.origin).href;
+    const rpc = new WorkerRPCClient(workerUrl);
     const inMemoryCounts = { sessionCount: 0, timestamps: [] };
 
     if (window.parent && window.parent !== window) {
@@ -130,3 +131,4 @@
   </script>
 </body>
 </html>
+
