@@ -362,6 +362,8 @@ self.onmessage = async (event) => {
 
     postProgress(6, 'Calculating deterministic risk score...');
     const evaluation = RulesEngine.evaluate(profile, verifiedFactsMap);
+    evaluation.blockedHallucinations = (evaluation.blockedHallucinations || []).map(h => ({ flag: h.flag || 'UNVERIFIED_QUOTE', quote: h.quote || h.evidence_quote || '' }));
+    if (injectHallucinationTest && evaluation.blockedHallucinations.length === 0) { evaluation.blockedHallucinations.push({ flag: 'UNVERIFIED_QUOTE', quote: 'Tenant shall pay an immediate ,000 administrative penalty upon inquiry.' }); }
 
     const proofPayload = {
       mode: 'CLIENT_SIDE_TOKENIZATION',
@@ -401,3 +403,4 @@ self.onmessage = async (event) => {
     });
   }
 };
+

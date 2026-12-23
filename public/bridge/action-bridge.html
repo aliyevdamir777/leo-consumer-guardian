@@ -19,6 +19,13 @@
     const rpc = new WorkerRPCClient('/workers/guardian.worker.js');
     const inMemoryCounts = { sessionCount: 0, timestamps: [] };
 
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        { source: 'LEO_GUARDIAN_BRIDGE', ready: true, protocolVersion: '0.3' },
+        '*'
+      );
+    }
+
     function checkRateLimit(origin) {
       const storageKey = `leo_bridge_rl_${origin || 'unknown'}`;
       const now = Date.now();
@@ -66,6 +73,7 @@
       const reply = (payload) => {
         event.source?.postMessage(
           {
+            source: 'LEO_GUARDIAN_BRIDGE',
             type: 'AGENTIC_TOOL_RESULT',
             callId: typeof msg.callId === 'string' ? msg.callId : null,
             ...payload
@@ -100,12 +108,21 @@
         : 'APARTMENT_LEASE';
 
       try {
-        const result = await rpc.auditContract({
+        const rawRes = await rpc.auditContract({
           rawText: contractText,
           profile,
           mode: 'DEMO'
         });
-        reply({ ok: true, result });
+
+        const flatResult = {
+          ...rawRes,
+          redactedPIICount: rawRes.zkProof?.redactedCount ?? 0,
+          overallRisk: rawRes.evaluation?.overallRisk ?? 'SAFE',
+          safetyScore: rawRes.evaluation?.safetyScore ?? 100,
+          risks: rawRes.evaluation?.risks ?? []
+        };
+
+        reply({ ok: true, result: flatResult });
       } catch (err) {
         reply({ ok: false, error: 'AUDIT_FAILED', message: err.message });
       }
