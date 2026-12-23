@@ -67,7 +67,7 @@
 
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type !== 'AGENTIC_TOOL_CALL' || msg.tool !== 'audit_contract_public') {
+      if ((msg.type !== 'AGENTIC_TOOL_CALL' && msg.source !== 'OAW_CALLER') || msg.tool !== 'audit_contract_public') {
         return;
       }
 
@@ -131,4 +131,5 @@
   </script>
 </body>
 </html>
+
 
